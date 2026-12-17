@@ -56,7 +56,17 @@ class NodeMIDIOutput {
     }
     // Convert Uint8Array to regular array if needed
     const arr = Array.isArray(data) ? data : Array.from(data);
-    this.output.sendMessage(arr);
+    // Web MIDI semantics: timestamp is a performance.now()-based time to send at.
+    // webmidi schedules note-offs (and Strudel's latency offset) this way, so
+    // sending immediately makes every note-off follow its note-on at once.
+    const delay = timestamp ? timestamp - performance.now() : 0;
+    if (delay > 1) {
+      setTimeout(() => {
+        if ((this as any).connection === 'open') this.output.sendMessage(arr);
+      }, delay);
+    } else {
+      this.output.sendMessage(arr);
+    }
   }
 
   clear(): void {
