@@ -26,13 +26,15 @@ import { loadNodeWorklets, cancelScheduledDisconnects } from './audio-polyfill.j
 
 // Initialize MIDI polyfill BEFORE importing @strudel/midi
 // This provides navigator.requestMIDIAccess using node-midi (RtMidi)
-import { initMidiPolyfill, closeMidi } from './midi-polyfill.js';
+import { initMidiPolyfill, closeMidi, hookWebMidi } from './midi-polyfill.js';
 initMidiPolyfill();
 
 // MIDI support - now safe to import since we've polyfilled Web MIDI API
 let strudelMidi: typeof import('@strudel/midi') | null = null;
 try {
   strudelMidi = await import('@strudel/midi');
+  // inputs only take a MIDI client once midin/midikeys listen to them
+  hookWebMidi(await import('webmidi'));
   console.log('[strudel-engine] MIDI module loaded');
 } catch (err) {
   console.log('[strudel-engine] MIDI support not available:', err instanceof Error ? err.message : err);
@@ -484,6 +486,24 @@ export interface StrudelEngineOptions {
   output?: 'webaudio' | 'osc';
 }
 
+// Patterns with a dominant trigger (.midi(), .osc(), ...) skip defaultOutput,
+// where highlights are recorded: record them from the trigger as well.
+let activeHook: ((hap: any) => void) | null = null;
+const recorded = new WeakSet<object>();
+// '@strudel/core' (dist bundle, used by user code and @strudel/midi) and
+// '@strudel/core/pattern.mjs' are separate copies of Pattern: patch both.
+for (const proto of new Set([(core as any).Pattern?.prototype, Pattern.prototype])) {
+  if (!proto?.onTrigger) continue;
+  const orig = proto.onTrigger;
+  proto.onTrigger = function (fn: (...a: any[]) => any, dominant = true) {
+    if (!dominant) return orig.call(this, fn, dominant);
+    return orig.call(this, (hap: any, ...rest: any[]) => {
+      activeHook?.(hap);
+      return fn(hap, ...rest);
+    }, dominant);
+  };
+}
+
 export class StrudelEngine {
   private repl: ReturnType<typeof repl> | null = null;
   private playing = false;  // True when not stopped (true for both play and pause)
@@ -644,6 +664,64 @@ export class StrudelEngine {
       };
     };
 
+    // Highlights for every played hap, whichever output plays it.
+    const recordActive = (hap: any) => {
+      if (recorded.has(hap)) return;
+      recorded.add(hap);
+      // Defer visualization work to avoid blocking audio scheduling
+      // Use setImmediate to run after current I/O events
+      const locations = hap.context?.locations;
+      if (locations && locations.length > 0) {
+        const value = typeof hap.value === 'object'
+          ? (hap.value.s || hap.value.note || '?')
+          : String(hap.value);
+        // .color("magenta") etc - passed through to the client as-is; it
+        // decides how to render it (Neovim resolves CSS names/hex itself).
+        const color = typeof hap.value === 'object' && typeof hap.value.color === 'string'
+          ? hap.value.color
+          : undefined;
+      
+        // Capture locations and process in next tick
+        setImmediate(() => {
+          // Cap active elements to prevent unbounded memory growth
+          if (this.activeElements.length >= MAX_ACTIVE_ELEMENTS) {
+            return;
+          }
+
+          for (let i = 0; i < locations.length; i++) {
+            // Stop if we hit the cap
+            if (this.activeElements.length >= MAX_ACTIVE_ELEMENTS) {
+              break;
+            }
+
+            const loc = locations[i];
+            if (typeof loc.start === 'number' && typeof loc.end === 'number') {
+              const startPos = fastOffsetToLineCol(loc.start);
+              const endPos = fastOffsetToLineCol(loc.end);
+              this.activeElements.push({
+                startLine: startPos.line,
+                startCol: startPos.column,
+                endLine: endPos.line,
+                endCol: endPos.column,
+                value,
+                color,
+              });
+            } else if (loc.start?.line && loc.end?.line) {
+              this.activeElements.push({
+                startLine: loc.start.line,
+                startCol: loc.start.column,
+                endLine: loc.end.line,
+                endCol: loc.end.column,
+                value,
+                color,
+              });
+            }
+          }
+        });
+      }
+    };
+    activeHook = recordActive;
+
     this.repl = repl({
       transpiler, // Use the official Strudel transpiler for proper source location tracking
       onEvalError: (err: Error) => {
@@ -685,57 +763,7 @@ export class StrudelEngine {
           });
         }
         
-        // Defer visualization work to avoid blocking audio scheduling
-        // Use setImmediate to run after current I/O events
-        const locations = hap.context?.locations;
-        if (locations && locations.length > 0) {
-          const value = typeof hap.value === 'object'
-            ? (hap.value.s || hap.value.note || '?')
-            : String(hap.value);
-          // .color("magenta") etc - passed through to the client as-is; it
-          // decides how to render it (Neovim resolves CSS names/hex itself).
-          const color = typeof hap.value === 'object' && typeof hap.value.color === 'string'
-            ? hap.value.color
-            : undefined;
-          
-          // Capture locations and process in next tick
-          setImmediate(() => {
-            // Cap active elements to prevent unbounded memory growth
-            if (this.activeElements.length >= MAX_ACTIVE_ELEMENTS) {
-              return;
-            }
-
-            for (let i = 0; i < locations.length; i++) {
-              // Stop if we hit the cap
-              if (this.activeElements.length >= MAX_ACTIVE_ELEMENTS) {
-                break;
-              }
-
-              const loc = locations[i];
-              if (typeof loc.start === 'number' && typeof loc.end === 'number') {
-                const startPos = fastOffsetToLineCol(loc.start);
-                const endPos = fastOffsetToLineCol(loc.end);
-                this.activeElements.push({
-                  startLine: startPos.line,
-                  startCol: startPos.column,
-                  endLine: endPos.line,
-                  endCol: endPos.column,
-                  value,
-                  color,
-                });
-              } else if (loc.start?.line && loc.end?.line) {
-                this.activeElements.push({
-                  startLine: loc.start.line,
-                  startCol: loc.start.column,
-                  endLine: loc.end.line,
-                  endCol: loc.end.column,
-                  value,
-                  color,
-                });
-              }
-            }
-          });
-        }
+        recordActive(hap);
       },
       getTime,
       onToggle: (started: boolean) => {
