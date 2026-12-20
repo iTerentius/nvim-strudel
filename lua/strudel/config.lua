@@ -34,6 +34,12 @@
 ---@field path? string Custom log path (default: XDG state dir)
 ---@field level 'debug'|'info'|'warn'|'error' Minimum log level
 
+---@class StrudelLinkConfig
+---@field enabled boolean Join Ableton Link when connecting
+---@field quantum number Link beats per Strudel cycle (4 = one cycle is a 4/4 bar)
+---@field offset number Shift output in ms: positive later, negative earlier
+---@field start_stop boolean Share start/stop with Link peers that support it
+
 ---@class StrudelTheoryConfig
 ---@field enabled boolean Enable music theory features
 ---@field default_scope 'line'|'selection'|'buffer' Default analysis scope
@@ -102,6 +108,12 @@ M.defaults = {
     include_secondary = true, -- Include secondary dominants
     include_substitutions = true, -- Include chord substitutions
     include_borrowed = true,  -- Include borrowed chords
+  },
+  link = {
+    enabled = false,          -- Join Ableton Link on connect (also :StrudelLink, or link() in code)
+    quantum = 4,              -- Link beats per cycle: 4 = one cycle is a 4/4 bar
+    offset = 0,               -- ms: positive plays later, negative earlier
+    start_stop = false,       -- Share start/stop with peers that support it
   },
   picker = 'auto',
   auto_eval = false,

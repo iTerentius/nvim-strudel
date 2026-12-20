@@ -295,6 +295,20 @@ function M.hush()
   return M.send({ type = 'hush' })
 end
 
+---Ableton Link: enabled true/false (nil = only report), with options
+---@param opts { enabled?: boolean, quantum?: number, offset?: number, start_stop?: boolean }
+---@return boolean
+function M.link(opts)
+  opts = opts or {}
+  return M.send({
+    type = 'link',
+    enabled = opts.enabled,
+    quantum = opts.quantum,
+    offset = opts.offset,
+    startStop = opts.start_stop,
+  })
+end
+
 ---Send shutdown command to server
 ---@return boolean
 function M.shutdown()

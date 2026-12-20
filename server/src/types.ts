@@ -31,7 +31,16 @@ export interface QueryVisualizationMessage {
   smooth?: boolean; // If true, smooth scrolling (playhead at left edge)
 }
 
-export type ClientMessage = EvalMessage | ControlMessage | GetSamplesMessage | GetSoundsMessage | GetBanksMessage | QueryVisualizationMessage;
+/** Ableton Link: enabled on/off (omit to only report), with options */
+export interface LinkMessage {
+  type: 'link';
+  enabled?: boolean;
+  quantum?: number;
+  offset?: number;
+  startStop?: boolean;
+}
+
+export type ClientMessage = EvalMessage | ControlMessage | GetSamplesMessage | GetSoundsMessage | GetBanksMessage | QueryVisualizationMessage | LinkMessage;
 
 /** Source location in the editor */
 export interface SourceLocation {
@@ -120,7 +129,20 @@ export interface EnableVisualizationMessage {
   type: 'enableVisualization';
 }
 
-export type ServerMessage = ActiveMessage | ErrorMessage | StatusMessage | SamplesMessage | SoundsMessage | BanksMessage | VisualizationMessage | EnableVisualizationMessage;
+/** Ableton Link state, sent in reply to a link message */
+export interface LinkStatusMessage {
+  type: 'link';
+  available: boolean;
+  enabled: boolean;
+  peers: number;
+  tempo: number;
+  quantum: number;
+  offset: number;
+  startStop: boolean;
+  error?: string;
+}
+
+export type ServerMessage = ActiveMessage | ErrorMessage | StatusMessage | SamplesMessage | SoundsMessage | BanksMessage | VisualizationMessage | EnableVisualizationMessage | LinkStatusMessage;
 
 /** Server configuration */
 export interface ServerConfig {

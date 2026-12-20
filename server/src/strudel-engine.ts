@@ -1,4 +1,5 @@
-import { repl } from '@strudel/core/repl.mjs';
+import { repl, getTrigger } from '@strudel/core/repl.mjs';
+import { LinkSync, type LinkOptions, type LinkStatus } from './link-sync.js';
 import { evalScope } from '@strudel/core/evaluate.mjs';
 import { Pattern, silence } from '@strudel/core/pattern.mjs';
 import * as core from '@strudel/core';
@@ -72,6 +73,7 @@ const replControls = {
   hush: () => { console.warn('[strudel] hush() called before engine initialized'); },
   setcps: (_cps: number) => { console.warn('[strudel] setcps() called before engine initialized'); },
   requestVisualization: () => { console.warn('[strudel] visualization requested before engine initialized'); },
+  link: (_on: boolean | LinkOptions): LinkStatus | void => { console.warn('[strudel] link() called before engine initialized'); },
 };
 
 /**
@@ -89,6 +91,16 @@ function hush(): void {
  */
 function setcps(cps: number): void {
   replControls.setcps(cps);
+}
+
+/**
+ * Ableton Link: link() or link(true) turns it on, link(false) off.
+ * link({ quantum: 4, offset: 0, startStop: false }) turns it on with options:
+ * quantum = Link beats per cycle, offset = ms later (+) or earlier (-).
+ * This is exposed to user code via evalScope
+ */
+function link(on: boolean | LinkOptions = true): LinkStatus | void {
+  return replControls.link(on);
 }
 
 /**
@@ -219,7 +231,7 @@ const scopeModules: any[] = [
   mini,
   tonal,
   import('@strudel/core'),
-  { samples, hush, setcps }, // Expose our wrappers to user code
+  { samples, hush, setcps, link }, // Expose our wrappers to user code
 ];
 
 // Add MIDI module to scope if it loaded successfully
@@ -506,6 +518,7 @@ for (const proto of new Set([(core as any).Pattern?.prototype, Pattern.prototype
 
 export class StrudelEngine {
   private repl: ReturnType<typeof repl> | null = null;
+  private link: LinkSync | null = null;
   private playing = false;  // True when not stopped (true for both play and pause)
   private paused = false;   // True when paused
   private isPausing = false; // Flag to distinguish pause from stop in onToggle
@@ -531,6 +544,8 @@ export class StrudelEngine {
     replControls.hush = () => this.hush();
     replControls.setcps = (cps: number) => this.setCps(cps);
     replControls.requestVisualization = () => this.requestVisualization();
+    replControls.link = (on: boolean | LinkOptions) =>
+      typeof on === 'object' ? this.setLink(true, on) : this.setLink(on !== false);
 
     console.log(`[strudel-engine] Engine initialized (${this.outputMode})`);
 
@@ -722,6 +737,41 @@ export class StrudelEngine {
     };
     activeHook = recordActive;
 
+    const defaultOutput = async (hap: any, deadline: number, duration: number, cps: number, t: number): Promise<void> => {
+      // IMPORTANT: Don't await superdough - fire and forget for tight timing
+      // The Web Audio API handles scheduling internally via absoluteTime
+
+      if (this.outputMode === 'osc') {
+        if (!this.oscEnabled || !isOscConnected()) {
+          throw new Error('Native OSC backend is not connected');
+        }
+        if (typeof hap.value?.source === 'function') {
+          throw new Error('Inline WebAudio source functions are unavailable in the native OSC backend');
+        }
+        // OSC mode is a complete native backend. Every event goes through
+        // StrudelDirt/SuperCollider; there is no per-event WebAudio fallback.
+        sendHapToSuperDirt(hap, t, cps);
+      } else {
+        if (!this.webAudioEnabled) return;
+        let value = hap.value;
+        if (value?.bank && value?.s) {
+          const fullBankName = resolveDrumMachineBankSync(String(value.bank));
+          if (!fullBankName) {
+            console.warn(`[strudel-engine] Unknown bank "${value.bank}" - valid banks include: TR808, TR909, Linn, DMX, etc. Using sound "${value.s}" without bank prefix.`);
+            value = { ...value };
+            delete value.bank;
+          }
+        }
+
+        superdough(value, t, duration, cps, hap.whole?.begin?.valueOf()).catch((err) => {
+          const sound = hap.value?.s || hap.value?.note || '?';
+          console.warn(`[strudel-engine] Audio error for "${sound}": ${err instanceof Error ? err.message : err}`);
+        });
+      }
+      
+      recordActive(hap);
+    };
+
     this.repl = repl({
       transpiler, // Use the official Strudel transpiler for proper source location tracking
       onEvalError: (err: Error) => {
@@ -731,40 +781,7 @@ export class StrudelEngine {
       },
       // Type says async but we return synchronously for tight timing - this is fine
       // The Web Audio API handles the actual scheduling via absoluteTime
-      defaultOutput: async (hap: any, deadline: number, duration: number, cps: number, t: number): Promise<void> => {
-        // IMPORTANT: Don't await superdough - fire and forget for tight timing
-        // The Web Audio API handles scheduling internally via absoluteTime
-
-        if (this.outputMode === 'osc') {
-          if (!this.oscEnabled || !isOscConnected()) {
-            throw new Error('Native OSC backend is not connected');
-          }
-          if (typeof hap.value?.source === 'function') {
-            throw new Error('Inline WebAudio source functions are unavailable in the native OSC backend');
-          }
-          // OSC mode is a complete native backend. Every event goes through
-          // StrudelDirt/SuperCollider; there is no per-event WebAudio fallback.
-          sendHapToSuperDirt(hap, t, cps);
-        } else {
-          if (!this.webAudioEnabled) return;
-          let value = hap.value;
-          if (value?.bank && value?.s) {
-            const fullBankName = resolveDrumMachineBankSync(String(value.bank));
-            if (!fullBankName) {
-              console.warn(`[strudel-engine] Unknown bank "${value.bank}" - valid banks include: TR808, TR909, Linn, DMX, etc. Using sound "${value.s}" without bank prefix.`);
-              value = { ...value };
-              delete value.bank;
-            }
-          }
-
-          superdough(value, t, duration, cps, hap.whole?.begin?.valueOf()).catch((err) => {
-            const sound = hap.value?.s || hap.value?.note || '?';
-            console.warn(`[strudel-engine] Audio error for "${sound}": ${err instanceof Error ? err.message : err}`);
-          });
-        }
-        
-        recordActive(hap);
-      },
+      defaultOutput,
       getTime,
       onToggle: (started: boolean) => {
         console.log(`[strudel-engine] onToggle: ${started ? 'Started' : 'Paused/Stopped'}`);
@@ -806,6 +823,14 @@ export class StrudelEngine {
       setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
       clearInterval: (id: NodeJS.Timeout) => clearInterval(id),
     });
+
+    // Ableton Link (off until link() / :StrudelLink turns it on)
+    this.link = new LinkSync(
+      (this.repl as any).scheduler,
+      getTime,
+      getTrigger({ defaultOutput, getTime }),
+      { setInterval: (fn: () => void, ms: number) => setInterval(fn, ms), clearInterval: (id: any) => clearInterval(id) },
+    );
   }
   
   private startBroadcasting() {
@@ -992,6 +1017,26 @@ export class StrudelEngine {
   /**
    * Set cycles per second (tempo)
    */
+  /** Turn Ableton Link on or off (see link-sync.ts). */
+  setLink(on: boolean, opts: LinkOptions = {}): LinkStatus | void {
+    const st = this.link?.setEnabled(on, opts);
+    if (st) {
+      this.onLinkCallback?.(st);
+      if (st.error) console.warn(`[link] ${st.error}`);
+      else console.log(`[link] ${st.enabled ? 'on' : 'off'}: ${st.peers} peer(s), ${st.tempo.toFixed(1)} BPM, ${st.quantum} beats per cycle`);
+    }
+    return st;
+  }
+
+  private onLinkCallback: ((st: LinkStatus) => void) | null = null;
+  onLink(cb: (st: LinkStatus) => void): void {
+    this.onLinkCallback = cb;
+  }
+
+  linkStatus(): LinkStatus | null {
+    return this.link?.status() ?? null;
+  }
+
   setCps(cps: number): void {
     this.cps = cps;
     this.repl?.setCps(cps);
@@ -1244,6 +1289,7 @@ export class StrudelEngine {
   dispose(): void {
     this.stop();
     this.disableOsc();
+    this.link?.dispose();
     closeMidi(); // Clean up MIDI ports to prevent RtMidi port leak
     clearEngineState();
     console.log('[strudel-engine] Disposed');

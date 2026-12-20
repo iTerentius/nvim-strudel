@@ -10,7 +10,8 @@
     "strudel-lsp": "dist/lsp.js"
   },
   "scripts": {
-    "build": "tsc && cp src/worklets-node.js dist/",
+    "build": "tsc && cp src/worklets-node.js dist/ && node scripts/build-link.mjs",
+    "build:link": "node scripts/build-link.mjs",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
     "lsp": "node dist/lsp.js",

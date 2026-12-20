@@ -364,6 +364,9 @@ async function main() {
     });
   });
 
+  // Ableton Link changes (from :StrudelLink or link() in code)
+  engine.onLink((st) => server.broadcast({ type: 'link', ...st }));
+
   // Handle client messages
   server.onMessage(async (msg, ws) => {
     console.log('[strudel-server] Received message:', msg.type);
@@ -475,6 +478,17 @@ async function main() {
             ...vizData,
           });
         }
+        break;
+      }
+
+      case 'link': {
+        // changes are broadcast by engine.onLink below; a bare query is answered here
+        const opts = { quantum: msg.quantum, offset: msg.offset, startStop: msg.startStop };
+        const current = engine.linkStatus();
+        if (!current) break;
+        const changes = msg.enabled !== undefined || Object.values(opts).some((v) => v !== undefined);
+        if (changes) engine.setLink(msg.enabled ?? current.enabled, opts);
+        else server.send(ws, { type: 'link', ...current });
         break;
       }
 

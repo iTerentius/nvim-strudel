@@ -113,6 +113,25 @@ function M.setup(opts)
     utils.error('Server error: ' .. (msg.message or 'Unknown error'))
   end)
 
+  -- Ableton Link: report its state, and join on connect when configured
+  client.on('link', function(msg)
+    vim.g.strudel_link_enabled = msg.enabled and true or false
+    if msg.error then
+      utils.warn('Link: ' .. msg.error)
+    elseif msg.enabled then
+      utils.log(string.format('Link on: %d peer(s), %.1f BPM, %g beats per cycle, offset %d ms%s',
+        msg.peers or 0, msg.tempo or 0, msg.quantum or 4, msg.offset or 0, msg.startStop and ', start/stop shared' or ''))
+    else
+      utils.log('Link off')
+    end
+  end)
+  client.on('connect', function()
+    local link = config.get().link or {}
+    if link.enabled then
+      client.link({ enabled = true, quantum = link.quantum, offset = link.offset, start_stop = link.start_stop })
+    end
+  end)
+
   -- Store server command for later use
   M._server_cmd = get_server_cmd
 

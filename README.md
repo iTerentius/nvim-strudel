@@ -10,6 +10,7 @@ nvim-strudel brings the Strudel live coding music environment to Neovim, providi
 - Real-time visual feedback showing which code elements are currently producing sound
 - Full playback control (play, pause, stop, hush)
 - Pianoroll visualization (auto-shows when playing, hides when stopped)
+- **Ableton Link** - share tempo and bar position with SuperCollider, Ableton Live, Maschine and other Link apps
 - LSP support for mini-notation (completions, hover, diagnostics)
 - **Music theory intelligence** - key detection, chord suggestions, scale browser
 - All default Strudel samples available (piano, drums, synths, etc.)
@@ -182,6 +183,37 @@ require('strudel').setup({
 | `:StrudelAnalyze [scope]` | Detect key/scale from patterns |
 | `:StrudelScales [root]` | Browse and insert scales |
 | `:StrudelChords [root]` | Browse and insert chord types |
+| `:StrudelLink [on\|off\|toggle] [quantum=N] [offset=MS] [startstop=on\|off]` | Ableton Link (no arguments: show its state) |
+
+## Ableton Link
+
+With Link on, Strudel joins the [Ableton Link](https://www.ableton.com/link/) session on your network and follows its tempo and bar position: SuperCollider (`LinkClock`), Ableton Live, Maschine, Bitwig, phone apps and so on all play in time with each other.
+
+- **Tempo** is the session's. Joining a session takes its tempo; `setcps`/`setcpm` (or changing the tempo on any other peer) changes it for everyone.
+- **One cycle = `quantum` Link beats**, 4 by default: a cycle is a 4/4 bar at the session's BPM. For 3/4 use `quantum=3`.
+- **Play starts on the session's next bar line**, like other Link apps (also when turning Link on mid-play, or resuming). Cycle 0 is that bar, so `<a b>` alternation and `clock*96`-style MIDI clock (with its Start) behave as usual.
+- **offset** (ms) shifts Strudel's output against the session: negative plays earlier, to make up for output latency.
+- **startstop** shares start/stop with peers that support it (Live, some apps); off by default.
+
+Turn it on with `:StrudelLink on`, from code with `link()` (`link(false)` off, `link({ quantum: 3, offset: -20 })` with options), or always on connect:
+
+```lua
+require('strudel').setup({
+  link = { enabled = true, quantum = 4, offset = 0, start_stop = false },
+})
+```
+
+**MIDI to Link devices:** `.midi()` delays notes by 34 ms by default (to line up with Strudel's own audio). Against a Link session that's 34 ms late; use `.midi('port', { latencyMs: 0 })`, or a negative value if the device itself adds latency, and tune by ear.
+
+**SuperCollider in the same session:**
+
+```supercollider
+l = LinkClock(120/60).latency_(s.latency); // joins the session (or starts one)
+l.quantum = 4;                              // bar = 4 beats, like Strudel's quantum
+Pbind(\degree, Pseq([0, 2, 4, 7], inf), \dur, 0.5).play(l, quant: 4); // starts on a bar line
+```
+
+The Link add-on is compiled when the server is built (`npm run build` runs `scripts/build-link.mjs`, which fetches the Ableton Link SDK with git and compiles it with node-gyp: a C++17 compiler, make and python are needed). If that fails the build still succeeds and `:StrudelLink` reports Link as unavailable; retry with `cd server && npm run build:link`. Set `STRUDEL_NO_LINK=1` to skip it.
 
 ## Pianoroll
 

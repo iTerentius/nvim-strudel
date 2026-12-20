@@ -74,6 +74,19 @@ declare module '@strudel/core/repl.mjs' {
   export function getTrigger(opts: { getTime: () => number; defaultOutput: any }): any;
 }
 
+declare module '@strudel/core/zyklus.mjs' {
+  export default function createClock(
+    getTime: () => number,
+    callback: (phase: number, duration: number, tick: number, t: number) => void,
+    duration?: number,
+    interval?: number,
+    overlap?: number,
+    setInterval?: (fn: () => void, ms: number) => any,
+    clearInterval?: (id: any) => void,
+    round?: boolean,
+  ): any;
+}
+
 declare module '@strudel/core/evaluate.mjs' {
   export const strudelScope: Record<string, any>;
   export function evalScope(...args: any[]): Promise<any[]>;

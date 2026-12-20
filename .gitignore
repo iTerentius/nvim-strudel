@@ -32,3 +32,7 @@ server/.venv/
 
 # Nix
 result
+
+# Ableton Link add-on (built by server/scripts/build-link.mjs)
+server/native/link/build/
+server/native/link/vendor/

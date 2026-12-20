@@ -203,6 +203,39 @@ function M.setup()
     desc = 'Browse saved Strudel patterns',
   })
 
+  -- :StrudelLink [on|off|toggle] [quantum=N] [offset=MS] [startstop=on|off]
+  vim.api.nvim_create_user_command('StrudelLink', function(opts)
+    if not client.is_connected() then
+      utils.warn('Not connected')
+      return
+    end
+    local msg = {}
+    for _, a in ipairs(opts.fargs) do
+      local k, v = a:match('^(%w+)=(.+)$')
+      if a == 'on' then
+        msg.enabled = true
+      elseif a == 'off' then
+        msg.enabled = false
+      elseif a == 'toggle' then
+        msg.enabled = not vim.g.strudel_link_enabled
+      elseif k == 'quantum' or k == 'offset' then
+        msg[k] = tonumber(v)
+      elseif k == 'startstop' then
+        msg.start_stop = v == 'on' or v == 'true' or v == '1'
+      else
+        utils.warn('StrudelLink: unknown argument ' .. a)
+        return
+      end
+    end
+    client.link(msg)
+  end, {
+    nargs = '*',
+    complete = function()
+      return { 'on', 'off', 'toggle', 'quantum=4', 'offset=0', 'startstop=on', 'startstop=off' }
+    end,
+    desc = 'Ableton Link: on/off/toggle, quantum=N, offset=MS, startstop=on|off (no args: status)',
+  })
+
   -- :StrudelHush - Stop playback and silence all
   vim.api.nvim_create_user_command('StrudelHush', function()
     if not client.is_connected() then
