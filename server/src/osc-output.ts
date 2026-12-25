@@ -21,23 +21,42 @@ let envelopeCurve = 0;
 // AudioContext time starts at 0 when created, we need to map it to Unix/NTP time
 let audioContextStartTime: number | null = null; // Unix time when AudioContext was created
 
+// Set when targets are on Node's monotonic clock: lets us re-check the mapping.
+let liveClock: (() => number) | null = null;
+
+// How far the mapping may be off before it is corrected (seconds). Correcting
+// every event would add Date.now()'s 1 ms rounding as timing jitter.
+const CLOCK_RESYNC_THRESHOLD = 0.01;
+
 /**
  * Set the AudioContext start time for clock synchronization
  * Call this once when the AudioContext is created
+ * @param clock The clock event targets are measured on, in seconds. If given,
+ *   the mapping is corrected when the clocks diverge: a monotonic clock stops
+ *   while the computer sleeps, which would otherwise make every event late.
  */
-export function setAudioContextStartTime(unixTimeSeconds: number): void {
+export function setAudioContextStartTime(unixTimeSeconds: number, clock?: () => number): void {
   audioContextStartTime = unixTimeSeconds;
+  liveClock = clock ?? null;
   console.log(`[osc] AudioContext start time set: ${unixTimeSeconds.toFixed(3)}`);
 }
 
 /**
  * Convert AudioContext time to Unix time in seconds
  */
-function audioTimeToUnixTime(audioTime: number): number {
+export function audioTimeToUnixTime(audioTime: number): number {
   if (audioContextStartTime === null) {
     // Fallback: assume AudioContext just started
     audioContextStartTime = Date.now() / 1000;
     console.warn('[osc] AudioContext start time not set, using fallback');
+  }
+  if (liveClock) {
+    const start = Date.now() / 1000 - liveClock();
+    const drift = start - audioContextStartTime;
+    if (Math.abs(drift) > CLOCK_RESYNC_THRESHOLD) {
+      console.log(`[osc] Clock resynced (was off by ${drift.toFixed(3)}s)`);
+      audioContextStartTime = start;
+    }
   }
   return audioContextStartTime + audioTime;
 }

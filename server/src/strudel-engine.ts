@@ -552,8 +552,8 @@ export class StrudelEngine {
     if (this.outputMode === 'osc') {
       // OSC scheduling uses Node's monotonic clock. No AudioContext or worklet
       // graph is created for the native SuperCollider backend.
-      const nativeTime = performance.now() / 1000;
-      setAudioContextStartTime(Date.now() / 1000 - nativeTime);
+      const nativeClock = () => performance.now() / 1000;
+      setAudioContextStartTime(Date.now() / 1000 - nativeClock(), nativeClock);
       console.log('[strudel-engine] Native OSC clock initialized (WebAudio disabled)');
       return;
     }
