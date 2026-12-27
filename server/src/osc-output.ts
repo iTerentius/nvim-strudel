@@ -1,6 +1,6 @@
 // @ts-ignore - osc has no type definitions
 import osc from 'osc';
-import { isNote, noteToMidi, midiToFreq } from '@strudel/core/util.mjs';
+import { isNote, noteToMidi, midiToFreq, valueToMidi } from '@strudel/core/util.mjs';
 import { processValueForOsc, isBankSoundfont } from './sample-metadata.js';
 import { resolveDrumMachineBankSync, isGmSoundfont, getSoundfontCacheName } from './on-demand-loader.js';
 import { captureOscMessage, shouldCaptureOsc } from './file-writer.js';
@@ -1068,6 +1068,16 @@ export function hapToOscArgs(hap: any, cps: number): any[] {
     controls.gain = controls.gain * synthGainComp;
   }
   
+  // Pitch and level as written in the pattern, for MIDI capture on the SC side.
+  // By this point pitched samples only carry n + speed, and gain is rescaled.
+  // No SynthDef has these controls, so they don't affect the sound.
+  if (rawValue.note !== undefined || rawValue.freq !== undefined || rawValue.midinote !== undefined) {
+    const stemNote = Number(valueToMidi(rawValue, 36));
+    if (Number.isFinite(stemNote)) controls.stemNote = stemNote;
+  }
+  const stemVel = Number(rawValue.gain ?? 0.8) * Number(rawValue.velocity ?? 1);
+  if (Number.isFinite(stemVel)) controls.stemVel = stemVel;
+
   // Convert gain to StrudelDirt's gain curve (gain^2)
   controls.gain = convertGainForSuperDirt(controls.gain);
 

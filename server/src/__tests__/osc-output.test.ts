@@ -74,4 +74,15 @@ describe('native OSC control translation', () => {
     // event gate from reverting to the short natural sample duration.
     expect(Number(controls.unitDuration) / Number(controls.speed)).toBeCloseTo(4.51);
   });
+
+  it('sends the pattern note and level for MIDI capture', () => {
+    const pitched = argsToControls(hapToOscArgs(hap({ s: 'sawtooth', note: 'c3', gain: 0.5 }), 0.5));
+    expect(pitched.note).toBeUndefined();
+    expect(pitched.stemNote).toBe(48);
+    expect(pitched.stemVel).toBeCloseTo(0.5);
+
+    const drum = argsToControls(hapToOscArgs(hap({ s: 'Hats', n: 2 }), 0.5));
+    expect(drum.stemNote).toBeUndefined();
+    expect(drum.stemVel).toBeCloseTo(0.8);
+  });
 });
